@@ -2,7 +2,7 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Admin | GenTech Portal</title><script src="https://cdn.tailwindcss.com"></script></head>
 <body class="min-h-screen bg-blue-50 text-[#0f2f68]">
-<header class="border-b border-blue-100 bg-white"><div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-5"><a href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='logo-placeholder.svg') }}" alt="GenTech Portal" class="h-10 w-auto"></a><div class="flex items-center gap-5"><span class="text-sm text-slate-500">Instructor workspace</span><a href="{{ url_for('admin_batch_grades') }}" class="text-sm font-semibold text-blue-700">Batch grade entry</a><a href="{{ url_for('admin_student_password') }}" class="text-sm font-semibold text-blue-700">Reset student password</a><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-sm font-semibold text-slate-500" type="submit">Log out</button></form></div></div></header>
+<header class="border-b border-blue-100 bg-white"><div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-5"><a href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='logo-placeholder.svg') }}" alt="GenTech Portal" class="h-10 w-auto"></a><div class="flex items-center gap-5"><span class="text-sm text-slate-500">Instructor workspace</span><a href="{{ url_for('admin_resources') }}" class="text-sm font-semibold text-blue-700">Course resources</a><a href="{{ url_for('admin_batch_grades') }}" class="text-sm font-semibold text-blue-700">Batch grade entry</a><a href="{{ url_for('admin_student_password') }}" class="text-sm font-semibold text-blue-700">Reset student password</a><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-sm font-semibold text-slate-500" type="submit">Log out</button></form></div></div></header>
 <main class="mx-auto max-w-7xl px-6 py-10"><div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p class="text-sm font-bold uppercase tracking-[.18em] text-[#2563eb]">Admin workspace</p><h1 class="mt-2 text-4xl font-black tracking-tight">Keep the class moving.</h1></div><p class="text-sm text-slate-500">{{ active_student_count }} active student{{ 's' if active_student_count != 1 else '' }}</p></div>
 {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="mt-6 rounded-xl border px-4 py-3 text-sm {% if category == 'error' %}border-red-200 bg-red-50 text-red-700{% else %}border-emerald-200 bg-emerald-50 text-emerald-700{% endif %}">{{ message }}</div>{% endfor %}{% endwith %}
 <div class="mt-9 flex gap-2 overflow-x-auto border-b border-slate-200"><button data-tab="import" class="tab-button border-b-2 border-[#2563eb] px-4 py-3 text-sm font-bold text-[#2563eb]">Import data</button><button data-tab="manual" class="tab-button border-b-2 border-transparent px-4 py-3 text-sm font-bold text-slate-400">Manual tools</button><button data-tab="students" class="tab-button border-b-2 border-transparent px-4 py-3 text-sm font-bold text-slate-400">Students</button><button data-tab="recognition" class="tab-button border-b-2 border-transparent px-4 py-3 text-sm font-bold text-slate-400">Recognition</button></div>
@@ -110,6 +110,77 @@
     };
     studentSearch.addEventListener('input', filterStudentRows);
     studentStatusFilter.addEventListener('change', filterStudentRows);
+  }
+</script>
+<script>
+  const gradeTable = document.querySelector('#manual table');
+  if (gradeTable) {
+    const gradeBody = gradeTable.querySelector('tbody');
+    const gradeRows = Array.from(gradeBody.querySelectorAll('tr')).filter(row => row.cells.length === 5);
+    if (gradeRows.length) {
+      const filters = document.createElement('div');
+      filters.className = 'mb-4 grid gap-3 px-6 pt-4 sm:grid-cols-[1fr_12rem]';
+
+      const searchLabel = document.createElement('label');
+      searchLabel.className = 'text-sm font-semibold';
+      searchLabel.textContent = 'Search assessment';
+      const searchInput = document.createElement('input');
+      searchInput.type = 'search';
+      searchInput.placeholder = 'Enter an exam or assessment name';
+      searchInput.setAttribute('aria-label', 'Search grades by assessment name');
+      searchInput.className = 'mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal';
+      searchLabel.appendChild(searchInput);
+
+      const typeLabel = document.createElement('label');
+      typeLabel.className = 'text-sm font-semibold';
+      typeLabel.textContent = 'Assessment type';
+      const typeFilter = document.createElement('select');
+      typeFilter.setAttribute('aria-label', 'Filter grades by assessment type');
+      typeFilter.className = 'mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal';
+      [['all', 'All types'], ['exam', 'Exams'], ['quiz', 'Quizzes'], ['assignment', 'Assignments']].forEach(([value, label]) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        typeFilter.appendChild(option);
+      });
+      typeLabel.appendChild(typeFilter);
+
+      const resultCount = document.createElement('p');
+      resultCount.className = 'text-xs text-slate-500 sm:col-span-2';
+      resultCount.setAttribute('aria-live', 'polite');
+      filters.appendChild(searchLabel);
+      filters.appendChild(typeLabel);
+      filters.appendChild(resultCount);
+      gradeTable.parentElement.insertBefore(filters, gradeTable);
+
+      const noResults = document.createElement('tr');
+      noResults.className = 'hidden';
+      const noResultsCell = document.createElement('td');
+      noResultsCell.colSpan = 5;
+      noResultsCell.className = 'px-6 py-8 text-center text-slate-500';
+      noResultsCell.textContent = 'No grades match these filters.';
+      noResults.appendChild(noResultsCell);
+      gradeBody.appendChild(noResults);
+
+      const applyGradeFilters = () => {
+        const query = searchInput.value.trim().toLowerCase();
+        const selectedType = typeFilter.value;
+        let visibleCount = 0;
+        gradeRows.forEach(row => {
+          const matchesName = row.cells[1].textContent.trim().toLowerCase().includes(query);
+          const matchesType = selectedType === 'all' || row.cells[3].textContent.trim().toLowerCase() === selectedType;
+          const visible = matchesName && matchesType;
+          row.classList.toggle('hidden', !visible);
+          if (visible) visibleCount += 1;
+        });
+        resultCount.textContent = 'Showing ' + visibleCount + ' of ' + gradeRows.length + ' grade records';
+        noResults.classList.toggle('hidden', visibleCount !== 0);
+      };
+
+      searchInput.addEventListener('input', applyGradeFilters);
+      typeFilter.addEventListener('change', applyGradeFilters);
+      applyGradeFilters();
+    }
   }
 </script>
 </body>

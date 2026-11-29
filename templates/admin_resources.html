@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage Course Resources | GenTech Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-blue-50 text-[#0f2f68]">
+  <header class="border-b border-blue-100 bg-white">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+      <a href="{{ url_for('admin') }}"><img src="{{ url_for('static', filename='logo-placeholder.svg') }}" alt="GenTech Portal" class="h-10 w-auto"></a>
+      <nav class="flex items-center gap-4 text-sm font-semibold">
+        <a href="{{ url_for('course_resources') }}" class="text-blue-700 hover:text-blue-900">Student view</a>
+        <a href="{{ url_for('admin') }}" class="text-slate-500 hover:text-blue-800">Admin dashboard</a>
+      </nav>
+    </div>
+  </header>
+  <main class="mx-auto max-w-6xl space-y-8 px-6 py-10">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div role="status" class="rounded-xl border px-4 py-3 text-sm {% if category == 'error' %}border-red-200 bg-red-50 text-red-700{% else %}border-emerald-200 bg-emerald-50 text-emerald-700{% endif %}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+    <header>
+      <p class="text-sm font-bold uppercase tracking-[.18em] text-blue-600">Admin resources</p>
+      <h1 class="mt-2 text-3xl font-black">Manage course resources</h1>
+      <p class="mt-2 text-slate-600">Add HTTPS links to videos, PDFs, and other course materials. Students can open these links but cannot edit them.</p>
+    </header>
+
+    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <h2 class="text-xl font-black">Add a resource</h2>
+      <form method="post" class="mt-5 grid gap-4 sm:grid-cols-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="create">
+        <label class="text-sm font-semibold">Title
+          <input name="title" maxlength="160" required class="mt-2 w-full rounded-lg border border-slate-200 p-3">
+        </label>
+        <label class="text-sm font-semibold">Resource type
+          <select name="resource_type" required class="mt-2 w-full rounded-lg border border-slate-200 bg-white p-3">
+            <option value="video">Video</option><option value="pdf">PDF</option><option value="link">Other link</option>
+          </select>
+        </label>
+        <label class="text-sm font-semibold">Group
+          <input name="category" maxlength="100" required value="General" placeholder="e.g. Week 1, Lectures, Revision" class="mt-2 w-full rounded-lg border border-slate-200 p-3">
+        </label>
+        <label class="text-sm font-semibold">Display order <span class="font-normal text-slate-500">(lower numbers first)</span>
+          <input name="sort_order" type="number" min="0" max="9999" step="1" value="0" required class="mt-2 w-full rounded-lg border border-slate-200 p-3">
+        </label>
+        <label class="text-sm font-semibold sm:col-span-2">HTTPS link
+          <input name="url" type="url" inputmode="url" maxlength="2048" placeholder="https://..." required class="mt-2 w-full rounded-lg border border-slate-200 p-3">
+          <span class="mt-1 block font-normal text-slate-500">YouTube, Google Drive, and other HTTPS links are supported.</span>
+        </label>
+        <label class="text-sm font-semibold sm:col-span-2">Short description <span class="font-normal text-slate-500">(optional, up to 500 characters)</span>
+          <textarea name="description" maxlength="500" rows="3" class="mt-2 w-full rounded-lg border border-slate-200 p-3"></textarea>
+        </label>
+        <button class="rounded-lg bg-blue-700 px-5 py-3 font-bold text-white hover:bg-blue-800 sm:col-span-2 sm:justify-self-end">Add resource</button>
+      </form>
+    </section>
+
+    <section>
+      <div class="mb-4 flex items-end justify-between gap-3">
+        <div><h2 class="text-xl font-black">Current resources</h2><p class="mt-1 text-sm text-slate-500">{{ resources|length }} resource(s)</p></div>
+      </div>
+      <div id="resource-list" class="space-y-4">
+        {% for resource in resources %}
+          <details class="resource-item rounded-2xl border border-slate-200 bg-white shadow-sm" data-resource-item data-category="{{ resource.category|lower }}" data-sort-order="{{ resource.sort_order }}" data-title="{{ resource.title|lower }}">
+            <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-5 [&::-webkit-details-marker]:hidden">
+              <span class="flex min-w-0 items-center gap-3">
+                <span data-resource-icon aria-hidden="true" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-sm font-black text-blue-700">
+                  {% if resource.resource_type == 'video' %}▶{% elif resource.resource_type == 'pdf' %}PDF{% else %}↗{% endif %}
+                </span>
+                <span class="min-w-0">
+                  <span class="block truncate font-bold" data-resource-title>{{ resource.title }}</span>
+                  <span class="mt-1 block text-xs text-slate-500"><span data-resource-category>{{ resource.category }}</span> · <span data-resource-type-label>{{ resource.resource_type|capitalize }}</span> · Order <span data-resource-order>{{ resource.sort_order }}</span></span>
+                </span>
+              </span>
+              <span class="text-sm font-semibold text-blue-700">Edit details <span aria-hidden="true">⌄</span></span>
+            </summary>
+            <div class="border-t border-slate-100 p-6">
+            <form method="post" class="resource-edit-form grid gap-4 sm:grid-cols-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="update">
+              <input type="hidden" name="resource_id" value="{{ resource.id }}">
+              <label class="text-sm font-semibold">Title
+                <input name="title" maxlength="160" required value="{{ resource.title }}" class="mt-2 w-full rounded-lg border border-slate-200 p-3">
+              </label>
+              <label class="text-sm font-semibold">Resource type
+                <select name="resource_type" required class="mt-2 w-full rounded-lg border border-slate-200 bg-white p-3">
+                  <option value="video" {% if resource.resource_type == 'video' %}selected{% endif %}>Video</option>
+                  <option value="pdf" {% if resource.resource_type == 'pdf' %}selected{% endif %}>PDF</option>
+                  <option value="link" {% if resource.resource_type == 'link' %}selected{% endif %}>Other link</option>
+                </select>
+              </label>
+              <label class="text-sm font-semibold">Group
+                <input name="category" maxlength="100" required value="{{ resource.category }}" placeholder="e.g. Week 1, Lectures, Revision" class="mt-2 w-full rounded-lg border border-slate-200 p-3">
+              </label>
+              <label class="text-sm font-semibold">Display order <span class="font-normal text-slate-500">(lower numbers first)</span>
+                <input name="sort_order" type="number" min="0" max="9999" step="1" required value="{{ resource.sort_order }}" class="mt-2 w-full rounded-lg border border-slate-200 p-3">
+              </label>
+              <label class="text-sm font-semibold sm:col-span-2">HTTPS link
+                <input name="url" type="url" inputmode="url" maxlength="2048" required value="{{ resource.url }}" class="mt-2 w-full rounded-lg border border-slate-200 p-3">
+              </label>
+              <label class="text-sm font-semibold sm:col-span-2">Short description <span class="font-normal text-slate-500">(optional, up to 500 characters)</span>
+                <textarea name="description" maxlength="500" rows="2" class="mt-2 w-full rounded-lg border border-slate-200 p-3">{{ resource.description }}</textarea>
+              </label>
+              <div class="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
+                <a data-resource-preview href="{{ resource.url }}" target="_blank" rel="noopener noreferrer" class="text-sm font-semibold text-blue-700 hover:text-blue-900">Preview link in a new tab ↗</a>
+                <p class="resource-save-status text-sm text-slate-500" role="status" aria-live="polite">Changes save automatically.</p>
+              </div>
+            </form>
+            <form method="post" class="mt-4 flex justify-end border-t border-slate-100 pt-4" onsubmit="return confirm('Remove this course resource?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="delete">
+              <input type="hidden" name="resource_id" value="{{ resource.id }}">
+              <button class="text-sm font-semibold text-red-700 hover:text-red-900">Remove resource</button>
+            </form>
+            </div>
+          </details>
+        {% else %}
+          <p class="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">No course resources yet. Add the first link above.</p>
+        {% endfor %}
+      </div>
+    </section>
+  </main>
+  <script>
+    const resourceEditForms = document.querySelectorAll('.resource-edit-form');
+    const saveTimers = new WeakMap();
+    const savingForms = new WeakSet();
+    const queuedForms = new WeakSet();
+
+    const setSaveStatus = (form, message, isError) => {
+      const status = form.querySelector('.resource-save-status');
+      const isSaved = !isError && message === 'Saved';
+      status.textContent = message;
+      status.classList.toggle('text-red-700', isError);
+      status.classList.toggle('text-emerald-700', isSaved);
+      status.classList.toggle('text-slate-500', !isError && !isSaved);
+    };
+
+    const sortResourceCards = () => {
+      const list = document.getElementById('resource-list');
+      const items = Array.from(list.querySelectorAll('[data-resource-item]'));
+      items.sort((left, right) =>
+        left.dataset.category.localeCompare(right.dataset.category, undefined, { sensitivity: 'base' }) ||
+        Number(left.dataset.sortOrder) - Number(right.dataset.sortOrder) ||
+        left.dataset.title.localeCompare(right.dataset.title, undefined, { sensitivity: 'base' })
+      );
+      items.forEach(item => list.appendChild(item));
+    };
+
+    const saveResource = async form => {
+      if (savingForms.has(form)) {
+        queuedForms.add(form);
+        return;
+      }
+      savingForms.add(form);
+      setSaveStatus(form, 'Saving…', false);
+      try {
+        const response = await fetch(form.getAttribute('action') || window.location.href, {
+          method: 'POST',
+          body: new FormData(form),
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+        });
+        let result;
+        try {
+          result = await response.json();
+        } catch (error) {
+          throw new Error('The server could not confirm the save. Reload the page and check the resource.');
+        }
+        if (!response.ok || !result.ok) {
+          throw new Error(result.message || 'The resource could not be saved.');
+        }
+        setSaveStatus(form, 'Saved', false);
+        const item = form.closest('[data-resource-item]');
+        const title = form.elements.title.value.trim();
+        const category = form.elements.category.value.trim();
+        const resourceType = form.elements.resource_type.value;
+        const resourceUrl = form.elements.url.value.trim();
+        const sortOrder = Number(form.elements.sort_order.value);
+        item.dataset.title = title.toLowerCase();
+        item.dataset.category = category.toLowerCase();
+        item.dataset.sortOrder = sortOrder;
+        item.querySelector('[data-resource-title]').textContent = title;
+        item.querySelector('[data-resource-category]').textContent = category;
+        item.querySelector('[data-resource-type-label]').textContent = resourceType === 'pdf' ? 'PDF' : resourceType === 'video' ? 'Video' : 'Link';
+        item.querySelector('[data-resource-icon]').textContent = resourceType === 'pdf' ? 'PDF' : resourceType === 'video' ? '▶' : '↗';
+        item.querySelector('[data-resource-order]').textContent = sortOrder;
+        item.querySelector('[data-resource-preview]').href = resourceUrl;
+        sortResourceCards();
+      } catch (error) {
+        setSaveStatus(form, error.message, true);
+      } finally {
+        savingForms.delete(form);
+        if (queuedForms.has(form)) {
+          queuedForms.delete(form);
+          scheduleSave(form, 0);
+        }
+      }
+    };
+
+    const scheduleSave = (form, delay) => {
+      const pendingTimer = saveTimers.get(form);
+      if (pendingTimer !== undefined) window.clearTimeout(pendingTimer);
+      setSaveStatus(form, 'Unsaved changes', false);
+      saveTimers.set(form, window.setTimeout(() => {
+        saveTimers.delete(form);
+        saveResource(form);
+      }, delay));
+    };
+
+    resourceEditForms.forEach(form => {
+      form.addEventListener('input', () => scheduleSave(form, 900));
+      form.addEventListener('change', () => scheduleSave(form, 900));
+    });
+  </script>
+</body>
+</html>

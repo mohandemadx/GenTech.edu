@@ -80,6 +80,17 @@ Admins can reset a student's password from **Reset student password** in the adm
 
 Admins can open a student profile from the **Student profiles** list. The profile shows account details, grade and badge summaries, dated assessments, and badge award dates. Admins can update a student's name/email, correct or delete that student's grades, and award/remove manually granted badges. Each edit creates a backup first. Automatic badges are recalculated after grade corrections and are removed only when the student no longer qualifies through any grade; manual badges are unchanged.
 
+Admins can manage shared links from **Course resources** in the admin header. Add a title, optional short description, resource type (video, PDF, or other link), HTTPS URL, group, and display order. Existing resources are collapsed into summary rows; expand one to edit. Edits save automatically after a short pause without reloading the page, with visible save/error status. Each saved change creates a database backup. YouTube, Google Drive, and other HTTPS sites are supported. Students open **Course resources** from their dashboard; resources are grouped by name and can be filtered by group and type or searched by title, description, or group. Lower display-order numbers appear first within each group. Links open in a new tab, and deactivated accounts cannot sign in to access the page.
+
+For an existing deployment that already has a `course_resource` table, back up the database and run this one-time, repeatable migration before reloading the updated app:
+
+```bash
+python backup_db.py
+python migrate_course_resource_organization.py
+```
+
+Existing resources are assigned to the **General** group with display order `0`. A fresh database creates the complete table automatically.
+
 ## Live project improvement roadmap
 
 Use this checklist when planning future updates to the live GenTech Portal. Complete backups before making production changes, and test changes with a separate development database first.
@@ -106,8 +117,11 @@ Use this checklist when planning future updates to the live GenTech Portal. Comp
 - [x] Add admin controls to deactivate/reactivate student accounts or permanently delete them with confirmation.
 - [x] Add student password reset support.
 - [x] Filter student grades by student, assessment type, and date.
+- [x] Filter the admin Recorded grades log immediately by assessment name and type.
 - [x] Export student grades as CSV without sensitive account fields.
 - [x] Add an assessment once and enter or update scores for all active students in a batch.
+- [x] Manage shared course-resource links from the admin dashboard.
+- [x] Organize course resources into groups with admin-controlled display order.
 - [x] Allow admins to edit and delete incorrect grades.
 - [ ] Record who changed a grade and when.
 - [ ] Add CSV/Excel preview before committing an import.
@@ -126,6 +140,8 @@ Use this checklist when planning future updates to the live GenTech Portal. Comp
 - [ ] Show points needed for the next badge or milestone.
 - [ ] Add recent activity.
 - [x] Add an admin student profile page.
+- [x] Let signed-in students browse course resources and open linked videos, PDFs, and websites.
+- [x] Let students search and filter course resources by group and type.
 - [ ] Add instructor comments per assessment.
 - [ ] Add private teacher-student questions or messages.
 - [ ] Improve keyboard navigation and screen-reader labels.

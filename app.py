@@ -4,10 +4,11 @@ import calendar
 from datetime import date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pandas as pd
 from backup_db import BackupError, create_backup
-from flask import Flask, flash, redirect, render_template, request, session, url_for
+from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import or_, text, UniqueConstraint
@@ -103,6 +104,17 @@ class RecognitionSelection(db.Model):
     __table_args__ = (
         UniqueConstraint("period_type", "period_start", name="uq_recognition_period"),
     )
+
+
+class CourseResource(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(160), nullable=False)
+    description = db.Column(db.String(500), nullable=False, default="")
+    resource_type = db.Column(db.String(20), nullable=False)
+    url = db.Column(db.String(2048), nullable=False)
+    category = db.Column(db.String(100), nullable=False, default="General", server_default=text("'General'"))
+    sort_order = db.Column(db.Integer, nullable=False, default=0, server_default=text("0"))
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 DEFAULT_BADGES = [
@@ -310,6 +322,41 @@ def upsert_grade(student, title, assessment_type, score, max_score, session_date
         db.session.add(grade)
     db.session.flush()
     evaluate_badges(student, assessment)
+
+
+def validate_resource_form(form):
+    title = form.get("title", "").strip()
+    description = form.get("description", "").strip()
+    resource_type = form.get("resource_type", "").strip().lower()
+    url = form.get("url", "").strip()
+    category = form.get("category", "").strip()
+    sort_order_value = form.get("sort_order", "0").strip()
+
+    if not title or len(title) > 160:
+        raise ValueError("Enter a resource title no longer than 160 characters.")
+    if len(description) > 500:
+        raise ValueError("The description must be 500 characters or fewer.")
+    if not category or len(category) > 100:
+        raise ValueError("Enter a group name no longer than 100 characters.")
+    if resource_type not in {"video", "pdf", "link"}:
+        raise ValueError("Choose video, PDF, or other link.")
+    try:
+        sort_order = int(sort_order_value)
+    except ValueError as error:
+        raise ValueError("Display order must be a whole number from 0 to 9999.") from error
+    if sort_order < 0 or sort_order > 9999:
+        raise ValueError("Display order must be a whole number from 0 to 9999.")
+    if not url or len(url) > 2048:
+        raise ValueError("Enter a link no longer than 2048 characters.")
+    try:
+        parsed_url = urlparse(url)
+        hostname = parsed_url.hostname
+    except ValueError as error:
+        raise ValueError("Enter a valid HTTPS link.") from error
+    if parsed_url.scheme.lower() != "https" or not hostname or parsed_url.username or parsed_url.password:
+        raise ValueError("Resources must use a valid HTTPS link without embedded credentials.")
+
+    return title, description, resource_type, url, category, sort_order
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -596,6 +643,77 @@ def dashboard():
         weekly_recognition=weekly_recognition,
         monthly_recognition=monthly_recognition,
     )
+
+
+@app.get("/resources")
+@login_required
+def course_resources():
+    resources = CourseResource.query.order_by(
+        CourseResource.category,
+        CourseResource.sort_order,
+        CourseResource.title,
+    ).all()
+    return render_template("resources.html", resources=resources)
+
+
+@app.route("/admin/resources", methods=["GET", "POST"])
+@admin_required
+def admin_resources():
+    if request.method == "POST":
+        action = request.form.get("action", "")
+        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        try:
+            if action in {"create", "update"}:
+                title, description, resource_type, url, category, sort_order = validate_resource_form(request.form)
+                resource = None
+                if action == "update":
+                    resource = db.session.get(CourseResource, int(request.form.get("resource_id", "")))
+                    if not resource:
+                        raise ValueError("Course resource not found.")
+                create_backup()
+                if not resource:
+                    resource = CourseResource()
+                    db.session.add(resource)
+                resource.title = title
+                resource.description = description
+                resource.resource_type = resource_type
+                resource.url = url
+                resource.category = category
+                resource.sort_order = sort_order
+                db.session.commit()
+                message = "Course resource saved."
+            elif action == "delete":
+                resource = db.session.get(CourseResource, int(request.form.get("resource_id", "")))
+                if not resource:
+                    raise ValueError("Course resource not found.")
+                create_backup()
+                db.session.delete(resource)
+                db.session.commit()
+                message = "Course resource removed."
+            else:
+                raise ValueError("Choose a valid course-resource action.")
+            if is_ajax:
+                return jsonify({"ok": True, "message": message})
+            flash(message, "success")
+        except BackupError as error:
+            db.session.rollback()
+            message = "Course resource was not changed because a backup could not be created: {}".format(error)
+            if is_ajax:
+                return jsonify({"ok": False, "message": message}), 500
+            flash(message, "error")
+        except (TypeError, ValueError) as error:
+            db.session.rollback()
+            if is_ajax:
+                return jsonify({"ok": False, "message": str(error)}), 400
+            flash(str(error), "error")
+        return redirect(url_for("admin_resources"))
+
+    resources = CourseResource.query.order_by(
+        CourseResource.category,
+        CourseResource.sort_order,
+        CourseResource.title,
+    ).all()
+    return render_template("admin_resources.html", resources=resources)
 
 
 @app.route("/admin/batch-grades", methods=["GET", "POST"])

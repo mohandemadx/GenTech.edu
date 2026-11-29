@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Course Resources | GenTech Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-blue-50 text-[#0f2f68]">
+  <header class="border-b border-blue-100 bg-white">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+      <a href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='logo-placeholder.svg') }}" alt="GenTech Portal" class="h-10 w-auto"></a>
+      <a href="{{ url_for('dashboard') }}" class="text-sm font-semibold text-blue-700 hover:text-blue-900">Back to dashboard</a>
+    </div>
+  </header>
+  <main class="mx-auto max-w-6xl px-6 py-10">
+    <p class="text-sm font-bold uppercase tracking-[.18em] text-blue-600">Learning library</p>
+    <h1 class="mt-2 text-3xl font-black">Course resources</h1>
+    <p class="mt-2 text-slate-600">Videos, PDFs, and helpful links shared by your instructor.</p>
+    {% if resources %}
+      <section class="mt-8 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Filter course resources">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_14rem_14rem_auto] lg:items-end">
+          <label class="text-sm font-semibold">Search resources
+            <input id="resource-search" type="search" placeholder="Search title, description, or group" class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 font-normal" aria-label="Search resources">
+          </label>
+          <label class="text-sm font-semibold">Group
+            <select id="resource-group-filter" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-normal" aria-label="Filter resources by group">
+              <option value="all">All groups</option>
+              {% for category, grouped_resources in resources|groupby('category') %}
+                <option value="{{ category|lower }}">{{ category }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="text-sm font-semibold">Type
+            <select id="resource-type-filter" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-normal" aria-label="Filter resources by type">
+              <option value="all">All types</option><option value="video">Videos</option><option value="pdf">PDFs</option><option value="link">Other links</option>
+            </select>
+          </label>
+          <p id="resource-count" class="text-sm text-slate-500 lg:pb-2" aria-live="polite">{{ resources|length }} resources</p>
+        </div>
+      </section>
+      <p id="resource-no-results" class="mt-6 hidden rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">No resources match those filters.</p>
+      <div id="resource-groups" class="mt-8 space-y-10">
+        {% for category, grouped_resources in resources|groupby('category') %}
+          <section class="resource-group" data-resource-group="{{ category|lower }}">
+            <h2 class="mb-4 border-b border-blue-100 pb-2 text-xl font-black">{{ category }}</h2>
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {% for resource in grouped_resources %}
+                <article class="resource-card flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" data-resource-type="{{ resource.resource_type }}" data-search="{{ (resource.title ~ ' ' ~ resource.description ~ ' ' ~ category)|lower }}">
+                  <div class="flex items-start gap-4">
+                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                      {% if resource.resource_type == 'video' %}
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-6 w-6"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="m10 9 5 3-5 3V9Z" fill="currentColor" stroke="none"></path></svg>
+                      {% elif resource.resource_type == 'pdf' %}
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-6 w-6"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h5M8 16h2a1.5 1.5 0 0 0 0-3H8v5m5 0v-5h1a2.5 2.5 0 0 1 0 5h-1Zm5-5h3m-3 2h2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                      {% else %}
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-6 w-6"><path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"></path><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 19.2l1.7-1.7"></path></svg>
+                      {% endif %}
+                    </span>
+                    <div class="min-w-0">
+                      <span class="text-xs font-bold uppercase tracking-wide text-blue-700">{{ resource.resource_type|capitalize }}</span>
+                      <h3 class="mt-1 break-words text-lg font-black">{{ resource.title }}</h3>
+                    </div>
+                  </div>
+                  {% if resource.description %}<p class="mt-4 flex-1 whitespace-pre-line text-sm leading-6 text-slate-600">{{ resource.description }}</p>{% else %}<div class="flex-1"></div>{% endif %}
+                  <a href="{{ resource.url }}" target="_blank" rel="noopener noreferrer" class="mt-5 inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-3 text-sm font-bold text-white hover:bg-blue-800">
+                    {% if resource.resource_type == 'video' %}Open video{% elif resource.resource_type == 'pdf' %}Open PDF{% else %}Open link{% endif %}
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><path d="M14 3h7v7m-1-6-9 9"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+                  </a>
+                </article>
+              {% endfor %}
+            </div>
+          </section>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="mt-8 rounded-xl border border-dashed border-slate-300 bg-white p-8 text-slate-500">No course resources have been added yet.</p>
+    {% endif %}
+  </main>
+  <script>
+    const resourceSearch = document.getElementById('resource-search');
+    const resourceGroupFilter = document.getElementById('resource-group-filter');
+    const resourceTypeFilter = document.getElementById('resource-type-filter');
+    if (resourceSearch && resourceGroupFilter && resourceTypeFilter) {
+      const resourceCards = Array.from(document.querySelectorAll('.resource-card'));
+      const resourceGroups = Array.from(document.querySelectorAll('.resource-group'));
+      const noResults = document.getElementById('resource-no-results');
+      const resourceCount = document.getElementById('resource-count');
+      const filterResources = () => {
+        const query = resourceSearch.value.trim().toLowerCase();
+        const selectedGroup = resourceGroupFilter.value;
+        const selectedType = resourceTypeFilter.value;
+        let visibleCount = 0;
+        resourceCards.forEach(card => {
+          const matches = card.dataset.search.includes(query) &&
+            (selectedGroup === 'all' || card.closest('.resource-group').dataset.resourceGroup === selectedGroup) &&
+            (selectedType === 'all' || card.dataset.resourceType === selectedType);
+          card.classList.toggle('hidden', !matches);
+          if (matches) visibleCount += 1;
+        });
+        resourceGroups.forEach(group => {
+          const hasVisibleCards = group.querySelector('.resource-card:not(.hidden)') !== null;
+          group.classList.toggle('hidden', !hasVisibleCards);
+        });
+        resourceCount.textContent = visibleCount + (visibleCount === 1 ? ' resource' : ' resources');
+        noResults.classList.toggle('hidden', visibleCount !== 0);
+      };
+      resourceSearch.addEventListener('input', filterResources);
+      resourceGroupFilter.addEventListener('change', filterResources);
+      resourceTypeFilter.addEventListener('change', filterResources);
+    }
+  </script>
+</body>
+</html>
