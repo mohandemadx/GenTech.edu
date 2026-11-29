@@ -25,7 +25,7 @@
     <header>
       <p class="text-sm font-bold uppercase tracking-[.18em] text-blue-600">Student profile</p>
       <h1 class="mt-2 text-3xl font-black">{{ student.name }}</h1>
-      <p class="mt-1 text-slate-500">{{ student.student_id }} · {{ student.email }}</p>
+      <p class="mt-1 text-slate-500">{{ student.student_id }} · {{ student.email }} · <span class="font-semibold {% if student.is_active %}text-emerald-700{% else %}text-red-700{% endif %}">{{ 'Active' if student.is_active else 'Deactivated' }}</span></p>
     </header>
 
     <section class="grid gap-4 sm:grid-cols-3">
@@ -42,6 +42,29 @@
         <label class="text-sm font-semibold">Email<input name="email" type="email" value="{{ student.email }}" required class="mt-2 w-full rounded-lg border border-slate-200 p-3"></label>
         <button class="rounded-lg bg-blue-700 px-5 py-3 font-bold text-white hover:bg-blue-800 sm:col-span-2 sm:justify-self-end">Save account details</button>
       </form>
+    </section>
+
+    <section class="grid gap-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:grid-cols-2">
+      <div>
+        <h2 class="text-xl font-black">Account access</h2>
+        <p class="mt-1 text-sm text-slate-500">{% if student.is_active %}Deactivation blocks sign-in but keeps this student's grades and badges.{% else %}This student cannot sign in. Reactivating restores access to the existing account and records.{% endif %}</p>
+        <form method="post" class="mt-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="toggle_active">
+          <button class="rounded-lg px-4 py-2 text-sm font-bold text-white {% if student.is_active %}bg-amber-600 hover:bg-amber-700{% else %}bg-emerald-700 hover:bg-emerald-800{% endif %}">{{ 'Deactivate account' if student.is_active else 'Reactivate account' }}</button>
+        </form>
+      </div>
+      <div class="border-t border-red-100 pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+        <h2 class="text-xl font-black text-red-800">Permanently delete account</h2>
+        <p class="mt-1 text-sm text-slate-600">This permanently removes the account, grades, badges, and recognition selections for this student. This cannot be undone.</p>
+        <form method="post" class="mt-4 space-y-3" onsubmit="return confirm('Permanently delete this student and all associated records? This cannot be undone.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="delete_student">
+          <label class="block text-sm font-semibold text-slate-700">Type {{ student.student_id }} to confirm
+            <input name="confirm_student_id" required autocomplete="off" class="mt-2 w-full rounded-lg border border-red-200 p-3" placeholder="{{ student.student_id }}">
+          </label>
+          <button class="rounded-lg border border-red-300 px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-50">Delete student permanently</button>
+        </form>
+      </div>
     </section>
 
     <section class="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm">

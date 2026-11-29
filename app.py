@@ -1,5 +1,3 @@
-import csv
-import io
 import os
 import math
 import calendar
@@ -9,10 +7,10 @@ from pathlib import Path
 
 import pandas as pd
 from backup_db import BackupError, create_backup
-from flask import Flask, Response, flash, redirect, render_template, request, session, url_for
+from flask import Flask, flash, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFError, CSRFProtect
-from sqlalchemy import text, UniqueConstraint
+from sqlalchemy import or_, text, UniqueConstraint
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -39,6 +37,7 @@ class User(db.Model):
     email = db.Column(db.String(160), unique=True, nullable=True)
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="student")
+    is_active = db.Column(db.Boolean, nullable=False, default=True, server_default=text("true"))
     grades = db.relationship("Grade", back_populates="student", cascade="all, delete-orphan")
     badges = db.relationship("StudentBadge", back_populates="student", cascade="all, delete-orphan")
 
@@ -209,7 +208,11 @@ def get_period_recognition(period_type, start_date, end_date):
 
 def current_user():
     user_id = session.get("user_id")
-    return db.session.get(User, user_id) if user_id else None
+    user = db.session.get(User, user_id) if user_id else None
+    if user and not user.is_active:
+        session.clear()
+        return None
+    return user
 
 
 @app.context_processor
@@ -315,11 +318,14 @@ def login():
         return redirect(url_for("admin" if current_user().role == "admin" else "dashboard"))
     if request.method == "POST":
         user = User.query.filter_by(student_id=request.form.get("student_id", "").strip()).first()
-        if user and user.check_password(request.form.get("password", "")):
+        if user and not user.is_active:
+            flash("This account is deactivated. Contact an administrator.", "error")
+        elif user and user.check_password(request.form.get("password", "")):
             session.clear()
             session["user_id"] = user.id
             return redirect(url_for("admin" if user.role == "admin" else "dashboard"))
-        flash("We could not match that student ID and password.", "error")
+        else:
+            flash("We could not match that student ID and password.", "error")
     return render_template("login.html")
 
 
@@ -400,6 +406,32 @@ def admin_student_profile(student_id):
                 create_backup()
                 student.name = name
                 student.email = email
+            elif action == "toggle_active":
+                create_backup()
+                student.is_active = not student.is_active
+                db.session.commit()
+                status = "activated" if student.is_active else "deactivated"
+                flash(f"{student.name}'s account was {status}.", "success")
+                return redirect(url_for("admin_student_profile", student_id=student_id))
+            elif action == "delete_student":
+                if request.form.get("confirm_student_id", "").strip() != student.student_id:
+                    raise ValueError("Enter the student's exact ID to confirm permanent deletion.")
+                create_backup()
+                student_name = student.name
+                student_id_text = student.student_id
+                RecognitionSelection.query.filter(
+                    or_(
+                        RecognitionSelection.student_id == student.id,
+                        RecognitionSelection.selected_by_id == student.id,
+                    )
+                ).delete(synchronize_session=False)
+                db.session.delete(student)
+                db.session.commit()
+                flash(
+                    f"Student account {student_name} ({student_id_text}) and its grades and badges were permanently deleted.",
+                    "success",
+                )
+                return redirect(url_for("admin"))
             elif action == "grade":
                 grade = db.session.get(Grade, int(request.form.get("grade_id", "")))
                 if not grade or grade.student_id != student.id:
@@ -566,31 +598,133 @@ def dashboard():
     )
 
 
-@app.get("/admin/students/export")
+@app.route("/admin/batch-grades", methods=["GET", "POST"])
 @admin_required
-def export_students():
-    def safe_csv_value(value):
-        value = value or ""
-        if value.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")):
-            return "'" + value
-        return value
+def admin_batch_grades():
+    values = request.args if request.method == "GET" else request.form
+    form_values = {
+        "assessment_name": values.get("assessment_name", "").strip(),
+        "assessment_type": values.get("assessment_type", "exam").strip().lower(),
+        "max_score": values.get("max_score", "").strip(),
+        "session_date": values.get("session_date", "").strip(),
+    }
+    field_error = None
+    row_errors = []
+    invalid_student_ids = set()
+    input_overrides = {}
+    saved_count = 0
+    assessment_data = None
+    active_students = User.query.filter_by(role="student", is_active=True).order_by(User.name).all()
 
-    output = io.StringIO(newline="")
-    writer = csv.writer(output)
-    writer.writerow(["student_id", "name", "email"])
-    students = User.query.filter_by(role="student").order_by(User.name, User.student_id).all()
-    for student in students:
-        writer.writerow(
-            [
-                safe_csv_value(student.student_id),
-                safe_csv_value(student.name),
-                safe_csv_value(student.email),
-            ]
-        )
-    return Response(
-        output.getvalue(),
-        mimetype="text/csv",
-        headers={"Content-Disposition": "attachment; filename=GenTech-students.csv"},
+    if form_values["assessment_name"] or form_values["max_score"] or form_values["session_date"]:
+        try:
+            title = form_values["assessment_name"]
+            assessment_type = form_values["assessment_type"]
+            if not title or len(title) > 160:
+                raise ValueError("Enter an assessment name no longer than 160 characters.")
+            if assessment_type not in {"quiz", "exam", "assignment"}:
+                raise ValueError("Choose quiz, exam, or assignment.")
+            if not form_values["max_score"]:
+                raise ValueError("Enter a maximum score.")
+            max_score = float(form_values["max_score"])
+            if not math.isfinite(max_score) or max_score <= 0:
+                raise ValueError("Maximum score must be a positive number.")
+            session_date = parse_session_date(form_values["session_date"])
+
+            existing_assessment = Assessment.query.filter_by(title=title, type=assessment_type).first()
+            if existing_assessment:
+                max_score = existing_assessment.max_score
+                if existing_assessment.session_date:
+                    session_date = existing_assessment.session_date
+                form_values["max_score"] = str(max_score)
+                form_values["session_date"] = session_date.isoformat()
+
+            assessment_data = {
+                "assessment_name": title,
+                "assessment_type": assessment_type,
+                "max_score": max_score,
+                "session_date": session_date,
+                "exists": existing_assessment is not None,
+            }
+        except (TypeError, ValueError) as error:
+            field_error = str(error)
+
+    if request.method == "POST" and assessment_data:
+        scores_to_save = []
+        for student in active_students:
+            raw_score = request.form.get("score_{}".format(student.id), "").strip()
+            if not raw_score:
+                continue
+            try:
+                score = float(raw_score)
+                if not math.isfinite(score) or score < 0 or score > assessment_data["max_score"]:
+                    raise ValueError("Enter a score from 0 to {}.".format(assessment_data["max_score"]))
+            except ValueError as error:
+                input_overrides[student.id] = raw_score
+                invalid_student_ids.add(student.id)
+                row_errors.append("{} ({}): {}".format(student.name, student.student_id, error))
+                continue
+            scores_to_save.append((student, score))
+
+        if scores_to_save:
+            try:
+                create_backup()
+                for student, score in scores_to_save:
+                    upsert_grade(
+                        student,
+                        assessment_data["assessment_name"],
+                        assessment_data["assessment_type"],
+                        score,
+                        assessment_data["max_score"],
+                        assessment_data["session_date"],
+                    )
+                db.session.commit()
+                saved_count = len(scores_to_save)
+            except BackupError as error:
+                db.session.rollback()
+                field_error = "Grades were not saved because a backup could not be created: {}".format(error)
+                input_overrides.update(
+                    {
+                        student.id: request.form.get("score_{}".format(student.id), "").strip()
+                        for student, _ in scores_to_save
+                    }
+                )
+            except (TypeError, ValueError) as error:
+                db.session.rollback()
+                field_error = "Grades were not saved: {}".format(error)
+                input_overrides.update(
+                    {
+                        student.id: request.form.get("score_{}".format(student.id), "").strip()
+                        for student, _ in scores_to_save
+                    }
+                )
+
+    existing_scores = {}
+    if assessment_data:
+        assessment = Assessment.query.filter_by(
+            title=assessment_data["assessment_name"],
+            type=assessment_data["assessment_type"],
+        ).first()
+        if assessment and active_students:
+            existing_scores = {
+                grade.student_id: grade.score
+                for grade in Grade.query.filter(
+                    Grade.assessment_id == assessment.id,
+                    Grade.student_id.in_([student.id for student in active_students]),
+                ).all()
+            }
+
+    return render_template(
+        "admin_batch_grades.html",
+        active_students=active_students,
+        assessment=assessment_data,
+        existing_scores=existing_scores,
+        field_error=field_error,
+        row_errors=row_errors,
+        invalid_student_ids=invalid_student_ids,
+        input_overrides=input_overrides,
+        form_values=form_values,
+        saved_count=saved_count,
     )
 
 
@@ -600,7 +734,7 @@ def admin():
     if request.method == "POST":
         action = request.form.get("action")
         try:
-            if action in {"upload", "students", "add_student", "grade", "badge"}:
+            if action in {"upload", "students", "grade", "badge"}:
                 create_backup()
             if action == "upload":
                 upload = request.files.get("file")
@@ -630,29 +764,6 @@ def admin():
                     imported += 1
                 db.session.commit()
                 flash(f"Imported {imported} grade record(s).", "success")
-            elif action == "add_student":
-                student_id = request.form.get("new_student_id", "").strip()
-                name = request.form.get("new_student_name", "").strip()
-                email = request.form.get("new_student_email", "").strip() or None
-                password = request.form.get("new_student_password", "")
-                confirm_password = request.form.get("new_student_confirm_password", "")
-                if not student_id or not name or not password:
-                    raise ValueError("Student ID, name, and password are required.")
-                if len(student_id) > 50 or len(name) > 120 or (email and len(email) > 160):
-                    raise ValueError("Student ID, name, or email is longer than the allowed limit.")
-                if len(password) < 8:
-                    raise ValueError("The password must be at least 8 characters long.")
-                if password != confirm_password:
-                    raise ValueError("The passwords do not match.")
-                if User.query.filter_by(student_id=student_id).first():
-                    raise ValueError("That student ID is already in use.")
-                if email and User.query.filter_by(email=email).first():
-                    raise ValueError("That email address is already in use.")
-                student = User(student_id=student_id, name=name, email=email, role="student")
-                student.set_password(password)
-                db.session.add(student)
-                db.session.commit()
-                flash(f"Student account created for {student.name}.", "success")
             elif action == "students":
                 upload = request.files.get("student_file")
                 if not upload or not upload.filename:

@@ -51,6 +51,17 @@ python migrate_session_dates.py
 
 The migration safely adds a nullable `session_date` column to the existing `assessment` table and can be run more than once. Existing assessments remain undated and are preserved; new grade records require a Monday date. Old records can be given dates by editing/re-importing their grades.
 
+### Student account status migration
+
+Before deploying account deactivation controls to an existing SQLite database, back it up and add the active-status column:
+
+```bash
+python backup_db.py
+python migrate_student_active.py
+```
+
+The migration can be run more than once and keeps existing accounts active. Admins can deactivate/reactivate student accounts from their profiles; deactivation blocks sign-in without removing grades or badges. Re-importing a roster does not reactivate a deactivated account. Permanent deletion requires typing the student's exact ID and removes the account, grades, badges, and recognition selections.
+
 The student dashboard displays the highest average percentage for the current Monday-to-Sunday week and current calendar month. Students need at least one dated grade in that period. If the top average is tied, an administrator selects one of the tied students in **Admin dashboard > Recognition**. The selection is stored by period, and the app creates the required table automatically when it starts.
 
 To add students after the initial seed, log in as `ADMIN-001`, open the admin dashboard, and use **Import data > Student roster**. The roster file must contain:
@@ -58,6 +69,8 @@ To add students after the initial seed, log in as `ADMIN-001`, open the admin da
 ```text
 student_id,name,email,password
 ```
+
+For regular class grade entry, use **Batch grade entry** in the admin dashboard. Set the assessment name, type, maximum score, and Monday session date to load all active students in one score table. Existing scores are prefilled; entered scores create or update grades, and blank inputs leave records unchanged. Valid rows are saved even when another row has an invalid score; invalid rows are reported so they can be corrected and resubmitted. A database backup is created before any grades are saved.
 
 The seed script **deletes all existing tables and data** before recreating the administrator accounts and 20 badges. It does not create students or grades, so the roster import is the source of student accounts. Back up `grades.db` before running it.
 
@@ -89,12 +102,12 @@ Use this checklist when planning future updates to the live GenTech Portal. Comp
 
 - [x] Add student profiles with grades, badges, account summaries, and scoped editing.
 - [x] Add student search and filtering in the admin **Students** tab.
-- [x] Add individual student accounts manually as well as by spreadsheet import.
 - [x] Allow admins to edit student names and email addresses.
-- [ ] Add account disable/deactivate support.
+- [x] Add admin controls to deactivate/reactivate student accounts or permanently delete them with confirmation.
 - [x] Add student password reset support.
-- [x] Add an admin-only student CSV export; it excludes passwords and password hashes.
-- [x] Add grade filtering by student, assessment type, and date in the admin **Manual tools** tab.
+- [x] Filter student grades by student, assessment type, and date.
+- [x] Export student grades as CSV without sensitive account fields.
+- [x] Add an assessment once and enter or update scores for all active students in a batch.
 - [x] Allow admins to edit and delete incorrect grades.
 - [ ] Record who changed a grade and when.
 - [ ] Add CSV/Excel preview before committing an import.
@@ -202,13 +215,12 @@ For production CSRF/session security, set a long random `SECRET_KEY` and set `CO
 
 1. Pre-change database backups (implemented; configure daily scheduled backups separately)
 2. ~~CSRF protection~~ (implemented)
-3. Configure and verify production backup schedule and off-site copies.
-4. First-login password changes
-5. Import preview and row-level validation
-6. Audit logging
-7. Badge management UI
-8. Student feedback and comments
-9. Database migrations
+3. First-login password changes
+4. Import preview and validation
+5. Audit logging
+6. Badge management UI
+7. Student feedback and comments
+8. Database migrations
 
 ## Render + PostgreSQL deployment
 
