@@ -60,7 +60,7 @@ python backup_db.py
 python migrate_student_active.py
 ```
 
-The migration can be run more than once and keeps existing accounts active. Admins can deactivate/reactivate student accounts from their profiles; deactivation blocks sign-in without removing grades or badges. Re-importing a roster does not reactivate a deactivated account. Permanent deletion requires typing the student's exact ID and removes the account, grades, badges, and recognition selections.
+The migration can be run more than once and keeps existing accounts active. Admins can deactivate/reactivate student accounts from their profiles; deactivation blocks sign-in without removing grades or badges. The admin Students directory shows active accounts by default and can be filtered to deactivated or all students so admins can still restore access. Re-importing a roster does not reactivate a deactivated account. Permanent deletion requires typing the student's exact ID and removes the account, grades, badges, and recognition selections.
 
 The student dashboard displays the highest average percentage for the current Monday-to-Sunday week and current calendar month. Students need at least one dated grade in that period. If the top average is tied, an administrator selects one of the tied students in **Admin dashboard > Recognition**. The selection is stored by period, and the app creates the required table automatically when it starts.
 

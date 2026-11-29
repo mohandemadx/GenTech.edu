@@ -3,22 +3,31 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Admin | GenTech Portal</title><script src="https://cdn.tailwindcss.com"></script></head>
 <body class="min-h-screen bg-blue-50 text-[#0f2f68]">
 <header class="border-b border-blue-100 bg-white"><div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-5"><a href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='logo-placeholder.svg') }}" alt="GenTech Portal" class="h-10 w-auto"></a><div class="flex items-center gap-5"><span class="text-sm text-slate-500">Instructor workspace</span><a href="{{ url_for('admin_batch_grades') }}" class="text-sm font-semibold text-blue-700">Batch grade entry</a><a href="{{ url_for('admin_student_password') }}" class="text-sm font-semibold text-blue-700">Reset student password</a><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-sm font-semibold text-slate-500" type="submit">Log out</button></form></div></div></header>
-<main class="mx-auto max-w-7xl px-6 py-10"><div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p class="text-sm font-bold uppercase tracking-[.18em] text-[#2563eb]">Admin workspace</p><h1 class="mt-2 text-4xl font-black tracking-tight">Keep the class moving.</h1></div><p class="text-sm text-slate-500">{{ students|length }} students in your roster</p></div>
+<main class="mx-auto max-w-7xl px-6 py-10"><div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p class="text-sm font-bold uppercase tracking-[.18em] text-[#2563eb]">Admin workspace</p><h1 class="mt-2 text-4xl font-black tracking-tight">Keep the class moving.</h1></div><p class="text-sm text-slate-500">{{ active_student_count }} active student{{ 's' if active_student_count != 1 else '' }}</p></div>
 {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="mt-6 rounded-xl border px-4 py-3 text-sm {% if category == 'error' %}border-red-200 bg-red-50 text-red-700{% else %}border-emerald-200 bg-emerald-50 text-emerald-700{% endif %}">{{ message }}</div>{% endfor %}{% endwith %}
 <div class="mt-9 flex gap-2 overflow-x-auto border-b border-slate-200"><button data-tab="import" class="tab-button border-b-2 border-[#2563eb] px-4 py-3 text-sm font-bold text-[#2563eb]">Import data</button><button data-tab="manual" class="tab-button border-b-2 border-transparent px-4 py-3 text-sm font-bold text-slate-400">Manual tools</button><button data-tab="students" class="tab-button border-b-2 border-transparent px-4 py-3 text-sm font-bold text-slate-400">Students</button><button data-tab="recognition" class="tab-button border-b-2 border-transparent px-4 py-3 text-sm font-bold text-slate-400">Recognition</button></div>
 <p class="mt-4 rounded-lg border border-blue-100 bg-white px-4 py-3 text-sm text-slate-600">For grade imports, include <code class="font-semibold">session_date</code> in YYYY-MM-DD format. Session dates must be Mondays; use a unique assessment title for each session.</p>
 <section id="students" class="tab-panel hidden py-8">
   <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
     <div class="flex flex-col justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center">
-      <div><h2 class="font-black">Student directory</h2><p class="mt-1 text-xs text-slate-500"><span id="student-count">{{ students|length }}</span> students · Search by name, ID, or email</p></div>
-      <input id="student-search" type="search" placeholder="Search students..." aria-label="Search students" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 sm:max-w-xs">
+      <div><h2 class="font-black">Student directory</h2><p class="mt-1 text-xs text-slate-500"><span id="student-count">{{ active_student_count }}</span> <span id="student-count-description">active student{{ 's' if active_student_count != 1 else '' }} shown</span> · Search by name, ID, or email</p></div>
+      <div class="flex flex-col gap-2 sm:flex-row">
+        <label for="student-status-filter" class="sr-only">Filter students by account status</label>
+        <select id="student-status-filter" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+          <option value="active" selected>Active students</option>
+          <option value="inactive">Deactivated students</option>
+          <option value="all">All students</option>
+        </select>
+        <label for="student-search" class="sr-only">Search students</label>
+        <input id="student-search" type="search" placeholder="Search students..." aria-label="Search students..." class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 sm:max-w-xs">
+      </div>
     </div>
     <div class="max-h-[32rem] overflow-auto">
       <table class="w-full text-left text-sm">
         <thead class="sticky top-0 bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-5 py-3">Student</th><th class="px-5 py-3">Student ID</th><th class="hidden px-5 py-3 md:table-cell">Email</th><th class="px-5 py-3 text-right">Profile</th></tr></thead>
         <tbody id="student-rows" class="divide-y divide-slate-100">
           {% for student in students %}
-          <tr class="student-row hover:bg-blue-50/60" data-search="{{ (student.name ~ ' ' ~ student.student_id ~ ' ' ~ (student.email or ''))|lower }}">
+          <tr class="student-row hover:bg-blue-50/60 {% if not student.is_active %}hidden{% endif %}" data-active="{{ 'true' if student.is_active else 'false' }}" data-search="{{ (student.name ~ ' ' ~ student.student_id ~ ' ' ~ (student.email or ''))|lower }}">
             <td class="px-5 py-3 font-semibold">{{ student.name }} <span class="ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold {% if student.is_active %}bg-emerald-50 text-emerald-700{% else %}bg-red-50 text-red-700{% endif %}">{{ 'Active' if student.is_active else 'Deactivated' }}</span></td>
             <td class="px-5 py-3 text-slate-500">{{ student.student_id }}</td>
             <td class="hidden px-5 py-3 text-slate-500 md:table-cell">{{ student.email }}</td>
@@ -27,7 +36,7 @@
           {% else %}
           <tr><td colspan="4" class="px-5 py-8 text-center text-slate-500">No students imported yet.</td></tr>
           {% endfor %}
-          {% if students %}<tr id="student-no-results" class="hidden"><td colspan="4" class="px-5 py-8 text-center text-slate-500">No students match your search.</td></tr>{% endif %}
+          {% if students %}<tr id="student-no-results" class="hidden"><td colspan="4" class="px-5 py-8 text-center text-slate-500">No students match these filters.</td></tr>{% endif %}
         </tbody>
       </table>
     </div>
@@ -76,20 +85,31 @@
 </main><script>document.querySelectorAll('.tab-button').forEach(button => button.addEventListener('click', () => { document.querySelectorAll('.tab-button').forEach(item => { item.classList.remove('border-[#2563eb]', 'text-[#2563eb]'); item.classList.add('border-transparent', 'text-slate-400'); }); button.classList.add('border-[#2563eb]', 'text-[#2563eb]'); button.classList.remove('border-transparent', 'text-slate-400'); document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== button.dataset.tab)); })); const requestedTab = new URLSearchParams(window.location.search).get('tab'); if (requestedTab) { const requestedButton = document.querySelector(`.tab-button[data-tab="${requestedTab}"]`); if (requestedButton) requestedButton.click(); } document.getElementById('file-input').addEventListener('change', event => { document.getElementById('file-name').textContent = event.target.files[0]?.name || 'Choose gradebook file'; }); document.getElementById('student-file-input').addEventListener('change', event => { document.getElementById('student-file-name').textContent = event.target.files[0]?.name || 'Choose roster file'; });</script>
 <script>
   const studentSearch = document.getElementById('student-search');
-  if (studentSearch) {
-    studentSearch.addEventListener('input', () => {
+  const studentStatusFilter = document.getElementById('student-status-filter');
+  if (studentSearch && studentStatusFilter) {
+    const filterStudentRows = () => {
       const query = studentSearch.value.trim().toLowerCase();
       const rows = Array.from(document.querySelectorAll('.student-row'));
+      const selectedStatus = studentStatusFilter.value;
       let visibleCount = 0;
       rows.forEach(row => {
-        const matches = row.dataset.search.includes(query);
+        const matchesQuery = row.dataset.search.includes(query);
+        const matchesStatus = selectedStatus === 'all' ||
+          (selectedStatus === 'active' && row.dataset.active === 'true') ||
+          (selectedStatus === 'inactive' && row.dataset.active === 'false');
+        const matches = matchesQuery && matchesStatus;
         row.classList.toggle('hidden', !matches);
         if (matches) visibleCount += 1;
       });
       document.getElementById('student-count').textContent = visibleCount;
+      const countDescription = document.getElementById('student-count-description');
+      const statusDescription = selectedStatus === 'all' ? 'student' : selectedStatus === 'active' ? 'active student' : 'deactivated student';
+      countDescription.textContent = statusDescription + (visibleCount === 1 ? '' : 's') + ' shown';
       const noResults = document.getElementById('student-no-results');
       if (noResults) noResults.classList.toggle('hidden', visibleCount !== 0);
-    });
+    };
+    studentSearch.addEventListener('input', filterStudentRows);
+    studentStatusFilter.addEventListener('change', filterStudentRows);
   }
 </script>
 </body>

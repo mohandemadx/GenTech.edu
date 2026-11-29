@@ -827,6 +827,7 @@ def admin():
             flash(str(error), "error")
         return redirect(url_for("admin"))
     students = User.query.filter_by(role="student").order_by(User.name).all()
+    active_student_count = User.query.filter_by(role="student", is_active=True).count()
     grades = Grade.query.join(User).join(Assessment).filter(User.role == "student").order_by(User.name, Assessment.title).all()
     today = date.today()
     week_start, week_end = period_bounds("weekly", today)
@@ -834,6 +835,7 @@ def admin():
     return render_template(
         "admin.html",
         students=students,
+        active_student_count=active_student_count,
         grades=grades,
         badges=Badge.query.order_by(Badge.name).all(),
         weekly_recognition=get_period_recognition("weekly", week_start, week_end),
