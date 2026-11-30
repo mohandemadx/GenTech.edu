@@ -72,6 +72,10 @@ student_id,name,email,password
 
 For regular class grade entry, use **Batch grade entry** in the admin dashboard. Set the assessment name, type, maximum score, and Monday session date to load all active students in one score table. Existing scores are prefilled; entered scores create or update grades, and blank inputs leave records unchanged. Valid rows are saved even when another row has an invalid score; invalid rows are reported so they can be corrected and resubmitted. A database backup is created before any grades are saved.
 
+### Session attendance
+
+Admins can open **Attendance** from the admin dashboard, create a named session with its date, and record each active student's status as present, absent, late, or excused. Multiple named sessions can be recorded on the same date, and saved attendance can be corrected by reopening that session. Students see their own attendance history on their dashboard; they cannot view other students' records. Attendance tables are created automatically when the app starts, so no migration is required for an existing database.
+
 The seed script **deletes all existing tables and data** before recreating the administrator accounts and 20 badges. It does not create students or grades, so the roster import is the source of student accounts. Back up `grades.db` before running it.
 
 Students can change their password from the dashboard by entering their current password and a new password of at least 8 characters. The new password must be confirmed and must differ from the current password.
@@ -142,6 +146,7 @@ Use this checklist when planning future updates to the live GenTech Portal. Comp
 - [x] Add an admin student profile page.
 - [x] Let signed-in students browse course resources and open linked videos, PDFs, and websites.
 - [x] Let students search and filter course resources by group and type.
+- [x] Record attendance for named sessions and show each student their own attendance history.
 - [ ] Add instructor comments per assessment.
 - [ ] Add private teacher-student questions or messages.
 - [ ] Improve keyboard navigation and screen-reader labels.

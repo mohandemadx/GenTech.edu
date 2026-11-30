@@ -41,6 +41,12 @@ class User(db.Model):
     is_active = db.Column(db.Boolean, nullable=False, default=True, server_default=text("true"))
     grades = db.relationship("Grade", back_populates="student", cascade="all, delete-orphan")
     badges = db.relationship("StudentBadge", back_populates="student", cascade="all, delete-orphan")
+    attendance_records = db.relationship(
+        "AttendanceRecord",
+        back_populates="student",
+        cascade="all, delete-orphan",
+        foreign_keys="AttendanceRecord.student_id",
+    )
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -115,6 +121,44 @@ class CourseResource(db.Model):
     category = db.Column(db.String(100), nullable=False, default="General", server_default=text("'General'"))
     sort_order = db.Column(db.Integer, nullable=False, default=0, server_default=text("0"))
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class AttendanceSession(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(120), nullable=False)
+    session_date = db.Column(db.Date, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    records = db.relationship(
+        "AttendanceRecord",
+        back_populates="attendance_session",
+        cascade="all, delete-orphan",
+    )
+    __table_args__ = (
+        UniqueConstraint("title", "session_date", name="uq_attendance_session_title_date"),
+    )
+
+
+class AttendanceRecord(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    attendance_session_id = db.Column(
+        db.Integer,
+        db.ForeignKey("attendance_session.id"),
+        nullable=False,
+    )
+    student_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    status = db.Column(db.String(20), nullable=False)
+    attendance_session = db.relationship("AttendanceSession", back_populates="records")
+    student = db.relationship(
+        "User",
+        back_populates="attendance_records",
+        foreign_keys=[student_id],
+    )
+    __table_args__ = (
+        UniqueConstraint("attendance_session_id", "student_id", name="uq_attendance_session_student"),
+    )
+
+
+ATTENDANCE_STATUSES = ("present", "absent", "late", "excused")
 
 
 DEFAULT_BADGES = [
@@ -622,6 +666,14 @@ def change_password():
 def dashboard():
     user = current_user()
     grades = Grade.query.filter_by(student_id=user.id).join(Assessment).order_by(Assessment.type, Assessment.title).all()
+    attendance_records = (
+        AttendanceRecord.query.filter_by(student_id=user.id)
+        .join(AttendanceSession)
+        .order_by(AttendanceSession.session_date.desc(), AttendanceSession.created_at.desc())
+        .all()
+        if user.role == "student"
+        else []
+    )
     total_points = sum(grade.score for grade in grades)
     possible_points = sum(grade.assessment.max_score for grade in grades)
     average = total_points / possible_points * 100 if possible_points else 0
@@ -636,12 +688,133 @@ def dashboard():
         "dashboard.html",
         user=user,
         grades=grades,
+        attendance_records=attendance_records,
         average=average,
         total_points=total_points,
         all_badges=all_badges,
         unlocked=unlocked,
         weekly_recognition=weekly_recognition,
         monthly_recognition=monthly_recognition,
+    )
+
+
+@app.route("/admin/attendance", methods=["GET", "POST"])
+@admin_required
+def admin_attendance():
+    selected_session_id = request.args.get("session_id", type=int)
+    if request.method == "POST":
+        action = request.form.get("action", "")
+        try:
+            if action == "create_session":
+                title = request.form.get("title", "").strip()
+                if not title:
+                    raise ValueError("Enter a name for this attendance session.")
+                if len(title) > 120:
+                    raise ValueError("Session names must be 120 characters or fewer.")
+                session_date = date.fromisoformat(request.form.get("session_date", ""))
+                if AttendanceSession.query.filter_by(title=title, session_date=session_date).first():
+                    raise ValueError("A session with that name and date already exists.")
+                create_backup()
+                attendance_session = AttendanceSession(title=title, session_date=session_date)
+                db.session.add(attendance_session)
+                db.session.commit()
+                flash("Attendance session created. Mark each student's attendance below.", "success")
+                return redirect(url_for("admin_attendance", session_id=attendance_session.id))
+            if action == "save_attendance":
+                attendance_session = db.session.get(
+                    AttendanceSession,
+                    int(request.form.get("session_id", "")),
+                )
+                if not attendance_session:
+                    raise ValueError("Attendance session not found.")
+                students = User.query.filter_by(role="student", is_active=True).order_by(User.name).all()
+                updates = []
+                for student in students:
+                    status = request.form.get(f"status_{student.id}", "")
+                    if status not in ATTENDANCE_STATUSES:
+                        raise ValueError(f"Choose an attendance status for {student.name}.")
+                    updates.append((student, status))
+
+                create_backup()
+                records_by_student = {
+                    record.student_id: record for record in attendance_session.records
+                }
+                for student, status in updates:
+                    record = records_by_student.get(student.id)
+                    if record:
+                        record.status = status
+                    else:
+                        db.session.add(
+                            AttendanceRecord(
+                                attendance_session=attendance_session,
+                                student=student,
+                                status=status,
+                            )
+                        )
+                db.session.commit()
+                flash(f"Attendance saved for {len(updates)} student(s).", "success")
+                return redirect(
+                    url_for("admin_attendance", session_id=attendance_session.id)
+                )
+            raise ValueError("Choose a valid attendance action.")
+        except BackupError as error:
+            db.session.rollback()
+            flash(f"Attendance was not saved because a backup could not be created: {error}", "error")
+        except (TypeError, ValueError, KeyError) as error:
+            db.session.rollback()
+            flash(str(error), "error")
+        if action == "save_attendance":
+            selected_session_id = request.form.get("session_id", type=int)
+        return redirect(
+            url_for("admin_attendance", session_id=selected_session_id)
+            if selected_session_id
+            else url_for("admin_attendance")
+        )
+
+    attendance_sessions = AttendanceSession.query.order_by(
+        AttendanceSession.session_date.desc(),
+        AttendanceSession.created_at.desc(),
+    ).all()
+    attendance_session = None
+    if selected_session_id:
+        attendance_session = db.session.get(AttendanceSession, selected_session_id)
+        if not attendance_session:
+            flash("Attendance session not found.", "error")
+    elif attendance_sessions:
+        attendance_session = attendance_sessions[0]
+
+    records_by_student = {}
+    students = []
+    active_students = []
+    if attendance_session:
+        records_by_student = {
+            record.student_id: record for record in attendance_session.records
+        }
+        active_students = User.query.filter_by(role="student", is_active=True).order_by(User.name).all()
+        students = list(active_students)
+        active_student_ids = {student.id for student in active_students}
+        recorded_inactive_ids = [
+            student_id
+            for student_id in records_by_student
+            if student_id not in active_student_ids
+        ]
+        if recorded_inactive_ids:
+            inactive_students = User.query.filter(
+                User.id.in_(recorded_inactive_ids),
+                User.role == "student",
+            ).all()
+            students.extend(inactive_students)
+            students.sort(key=lambda student: student.name.casefold())
+
+    return render_template(
+        "attendance.html",
+        attendance_sessions=attendance_sessions,
+        attendance_session=attendance_session,
+        attendance_records=records_by_student,
+        students=students,
+        attendance_statuses=ATTENDANCE_STATUSES,
+        active_student_count=len(active_students),
+        today=date.today().isoformat(),
     )
 
 
